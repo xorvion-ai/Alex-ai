@@ -155,7 +155,7 @@ export function normalizeOsmElement(
   ].filter(Boolean);
 
   const kind =
-    tags.shop || tags.craft || tags.amenity || tags.leisure || categoryId || null;
+    tags.shop || tags.craft || tags.amenity || tags.leisure || tags.office || tags.tourism || categoryId || null;
 
   return {
     source: "osm",

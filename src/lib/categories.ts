@@ -8,7 +8,7 @@ export type Category = {
 };
 
 export const CATEGORIES: Category[] = [
-  { id: "any", label: "any", osm: ["shop=*", "craft=*", "amenity=restaurant", "amenity=cafe", "amenity=fast_food", "amenity=clinic", "amenity=dentist", "amenity=pharmacy", "amenity=car_repair"] },
+  { id: "any", label: "any", osm: ["shop=*", "craft=*", "amenity=restaurant", "amenity=cafe", "amenity=fast_food", "amenity=clinic", "amenity=dentist", "amenity=pharmacy", "amenity=car_repair", "office=company", "office=lawyer", "office=accountant", "leisure=fitness_centre", "tourism=hotel"] },
   { id: "restaurant", label: "restaurant", osm: ["amenity=restaurant", "amenity=fast_food"] },
   { id: "salon", label: "salon", osm: ["shop=beauty", "shop=hairdresser"] },
   { id: "tailor", label: "tailor", osm: ["craft=tailor", "shop=tailor", "shop=fabric"] },
@@ -43,6 +43,22 @@ export const CATEGORIES: Category[] = [
   { id: "dentist", label: "dentist", osm: ["amenity=dentist"] },
   { id: "interior", label: "interior / painter", osm: ["craft=painter", "craft=interior_decorator", "shop=interior_decoration"] },
   { id: "event", label: "event / decorator", osm: ["craft=event_venue", "shop=party", "office=event_management"] },
+  // Bigger businesses — companies, schools, dealers, factories. A website is
+  // worth more to them, and plenty still have none.
+  { id: "gym", label: "gym", osm: ["leisure=fitness_centre", "leisure=sports_centre"] },
+  { id: "school", label: "school / coaching centre", osm: ["amenity=school", "amenity=college", "amenity=language_school", "amenity=training", "amenity=prep_school"] },
+  { id: "hospital", label: "hospital", osm: ["amenity=hospital"] },
+  { id: "car dealer", label: "car dealer", osm: ["shop=car", "shop=motorcycle", "shop=car_parts"] },
+  { id: "hardware", label: "hardware / building supplies", osm: ["shop=hardware", "shop=doityourself", "shop=trade"] },
+  { id: "construction", label: "construction company", osm: ["craft=builder", "office=construction_company"] },
+  { id: "manufacturer", label: "manufacturer / factory", osm: ["man_made=works", "industrial=factory"] },
+  { id: "wholesale", label: "wholesaler / distributor", osm: ["shop=wholesale"] },
+  { id: "company", label: "company / office", osm: ["office=company", "office=it", "office=consulting"] },
+  { id: "lawyer", label: "law firm", osm: ["office=lawyer", "office=notary"] },
+  { id: "accountant", label: "accountant", osm: ["office=accountant", "office=tax_advisor"] },
+  { id: "logistics", label: "logistics / transport company", osm: ["office=logistics", "office=courier", "office=moving_company"] },
+  { id: "electronics", label: "electronics / mobile shop", osm: ["shop=electronics", "shop=mobile_phone", "shop=computer"] },
+  { id: "insurance", label: "insurance agency", osm: ["office=insurance"] },
 ];
 
 export function getCategory(id: string): Category {
