@@ -28,7 +28,8 @@ const localAt = args.indexOf("--local");
 const local = localAt >= 0;
 if (local) args.splice(localAt, 1);
 const grid = flag("--grid");
-const depth = flag("--depth") ?? "1";
+// each depth step loads ~20 more places: 5 ≈ 100 places in under a minute
+const depth = flag("--depth") ?? "5";
 const [keyword, place] = args;
 const comma = place?.lastIndexOf(",") ?? -1;
 if (!keyword || comma < 1) {

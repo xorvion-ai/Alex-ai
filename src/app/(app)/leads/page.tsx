@@ -487,7 +487,8 @@ This removes the lead from the app for good.`)) return;
         ["price_level", L.priceLevel ?? "—"],
         ["address", L.address ?? "—"],
         ["phone", L.phone ?? "—"],
-        ["email", L.email ?? "—"],
+        // only scraper leads ever have one — no empty row for everyone else
+        ...(L.email ? [["email", L.email] as [string, string]] : []),
         ["rating", L.rating ? `${L.rating} ★` : "—"],
         ["reviews", L.reviewCount != null ? String(L.reviewCount) : "—"],
         ["website_status", L.websiteStatus],
