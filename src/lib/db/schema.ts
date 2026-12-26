@@ -110,7 +110,32 @@ export const searches = pgTable("searches", {
     .$type<"running" | "stopped" | "complete">()
     .notNull()
     .default("running"),
+  // why it stopped, or the last query it had to skip — shown on Discover
+  lastError: text("last_error"),
+  // newest leads first, capped — so a phone reopening Discover sees what it found
+  feed: jsonb("feed").$type<{ name: string; src: string; meta: string; tag: string }[]>(),
+  // the server drives the sweep; one driver at a time holds this lease
+  leaseUntil: timestamp("lease_until"),
   createdAt: timestamp("created_at").notNull().defaultNow(),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+});
+
+// Google Maps scans queued from Discover and run by the GitHub Actions worker
+// (.github/workflows/gmaps.yml → scripts/gmaps.mjs --worker).
+export const gmapsJobs = pgTable("gmaps_jobs", {
+  id: serial("id").primaryKey(),
+  city: text("city").notNull(),
+  country: text("country").notNull(),
+  categories: jsonb("categories").$type<string[]>().notNull(),
+  status: text("status").$type<"queued" | "running" | "complete" | "stopped" | "error">().notNull().default("queued"),
+  done: integer("done").notNull().default(0),
+  listings: integer("listings").notNull().default(0),
+  added: integer("added").notNull().default(0),
+  withEmail: integer("with_email").notNull().default(0),
+  error: text("error"),
+  runUrl: text("run_url"),
+  createdAt: timestamp("created_at").notNull().defaultNow(),
+  startedAt: timestamp("started_at"),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
 });
 

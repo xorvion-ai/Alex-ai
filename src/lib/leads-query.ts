@@ -12,6 +12,8 @@ export type LeadFilters = {
   minScore?: number;
   verifiedOnly?: boolean;
   includeNoContact?: boolean;
+  /** the SOCIAL ONLY section: no phone, but an Instagram/Facebook page to DM */
+  socialOnly?: boolean;
   /** include leads that already have a log entry (they live in the activity log) */
   includeLogged?: boolean;
   /** only leads carrying an Instagram profile link (the DM queue) */
@@ -44,6 +46,7 @@ export function parseFilters(params: URLSearchParams): LeadFilters {
   if (minScore && Number(minScore) > 0) f.minScore = Number(minScore);
   if (g("verified") === "1") f.verifiedOnly = true;
   if (g("noContact") === "1") f.includeNoContact = true;
+  if (g("social") === "1") f.socialOnly = true;
   if (g("logged") === "1") f.includeLogged = true;
   if (g("instagram") === "1") f.hasInstagram = true;
   const status = g("status");
@@ -83,10 +86,13 @@ export function filterConditions(f: LeadFilters): SQL[] {
   if (f.status) conds.push(eq(leads.status, f.status) as SQL);
   // The Instagram DM queue: leads whose socials carry a profile link.
   if (f.hasInstagram) conds.push(sql`${leads.socials}::text ilike '%instagram.com/%'`);
-  // Only contactable leads by default — must have a phone (email isn't
-  // collected, so it's the only reachable channel). Opt out with ?noContact=1.
-  if (!f.includeNoContact) {
-    conds.push(sql`${leads.phone} is not null and ${leads.phone} <> ''`);
+  // The main list holds leads with a phone; phone-less leads that have a social
+  // page live in the SOCIAL ONLY section (?social=1). ?noContact=1 lifts both.
+  const hasPhone = sql`(${leads.phone} is not null and ${leads.phone} <> '')`;
+  if (f.socialOnly) {
+    conds.push(sql`not ${hasPhone} and coalesce(${leads.socials}, '[]'::jsonb) <> '[]'::jsonb`);
+  } else if (!f.includeNoContact) {
+    conds.push(hasPhone);
   }
   // Once a lead has a log entry (note / call / follow-up) it moves out of the
   // working list and lives in the dashboard ACTIVITY LOG. Opt out with ?logged=1.

@@ -32,7 +32,7 @@ export default function DiscoverPage() {
   }, [s.toast, flash]);
 
   const cats = Object.keys(s.catSel).filter((k) => s.catSel[k]);
-  const sources = Object.keys(s.srcSel).filter((k) => s.srcSel[k]);
+  const sources = Object.keys(s.srcSel).filter((k) => s.srcSel[k] && k !== "gmaps");
   const estQueries = cats.length * sources.length;
   const estRequests = ((s.srcSel.tomtom ? 1 : 0) + (s.srcSel.foursquare ? 1 : 0)) * cats.length;
 
@@ -55,6 +55,18 @@ export default function DiscoverPage() {
       : s.doneState === "stopped"
         ? "var(--amber)"
         : "var(--muted)";
+
+  const g = s.gmapsJob;
+  const gText = !g
+    ? ""
+    : g.status === "queued"
+      ? "queued — GitHub starts it within ~5–15 min"
+      : g.status === "running"
+        ? `running — ${g.done}/${g.categories.length} types · ${g.added} new so far`
+        : g.status === "complete"
+          ? `✓ done — ${g.listings} listings → ${g.added} new leads (${g.withEmail} with email)`
+          : `■ ${g.status}${g.error ? ` — ${g.error}` : ""} · ${g.added} new`;
+  const gColor = !g ? "" : g.status === "complete" || g.status === "running" ? "var(--green)" : g.status === "queued" ? "var(--sec)" : "var(--amber)";
 
   const visibleCats = s.moreCats ? CATEGORIES.map((c) => c.id) : CAT_IDS;
 
@@ -114,8 +126,8 @@ export default function DiscoverPage() {
         <div style={{ marginTop: 14 }}>
           <div className="lbl" style={{ fontSize: 9, marginBottom: 6 }}>LEAD SOURCES</div>
           <div className="mono" style={{ display: "flex", gap: 5, fontSize: 10.5, fontWeight: 600 }}>
-            {(["osm", "tomtom", "foursquare"] as const).map((k) => {
-              const noKey = k !== "osm" && !s.keyAvail[k];
+            {(["osm", "tomtom", "foursquare", "gmaps"] as const).map((k) => {
+              const noKey = k !== "osm" && k !== "gmaps" && !s.keyAvail[k];
               return (
                 <span
                   key={k}
@@ -128,13 +140,13 @@ export default function DiscoverPage() {
                   }}
                   onClick={() => sweep.toggleSource(k)}
                 >
-                  {k === "osm" ? "OSM" : `${k === "tomtom" ? "TOMTOM" : "FSQ"}${noKey ? " · NO KEY" : ""}`}
+                  {k === "osm" ? "OSM" : k === "gmaps" ? "GMAPS" : `${k === "tomtom" ? "TOMTOM" : "FSQ"}${noKey ? " · NO KEY" : ""}`}
                 </span>
               );
             })}
           </div>
           <div className="mono" style={{ fontSize: 10, color: "var(--faint)", marginTop: 6 }}>
-            all card-free · foursquare free tier is small (~500/mo) · google maps leads come from the pc scraper
+            all card-free · sweeps keep running if you close the app · gmaps runs on github, starts within ~5–15 min
           </div>
         </div>
 
@@ -206,6 +218,26 @@ export default function DiscoverPage() {
           <div className="bar" style={{ marginTop: 10 }}>
             <i style={{ width: `${pct}%`, transition: "width .4s" }} />
           </div>
+          {s.prog?.error && (
+            <div className="mono" style={{ fontSize: 10.5, color: "var(--amber)", marginTop: 8, lineHeight: 1.5 }}>
+              ⚠ {s.prog.error}
+            </div>
+          )}
+          {g && (
+            <div className="mono" style={{ display: "flex", gap: 10, fontSize: 10.5, marginTop: 8, lineHeight: 1.5, alignItems: "baseline" }}>
+              <span style={{ color: "var(--google)", fontWeight: 600, flex: "none" }}>GMAPS</span>
+              <span style={{ color: "var(--sec)", flex: "none" }}>
+                {g.categories.join(", ")} · {g.city}
+              </span>
+              <span style={{ color: gColor }}>{gText}</span>
+              <span style={{ flex: 1 }} />
+              {(g.status === "queued" || g.status === "running") && (
+                <span style={{ color: "var(--muted)", cursor: "pointer", flex: "none" }} onClick={() => sweep.stopGmaps()}>
+                  ■ STOP
+                </span>
+              )}
+            </div>
+          )}
         </div>
 
         <div style={{ flex: 1, overflow: "auto" }}>

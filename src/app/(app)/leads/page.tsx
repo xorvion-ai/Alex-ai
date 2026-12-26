@@ -3,7 +3,7 @@
 // Leads — split view: filterable list + full detail with 5 tabs. §Screen 6.
 
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
-import { useSearchParams } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import CountryDropdown from "@/components/CountryDropdown";
 import { useToast } from "@/components/useToast";
 import {
@@ -74,11 +74,13 @@ type Filters = {
   minScore: number;
   verified: boolean;
   igOnly: boolean;
+  /** the SOCIAL ONLY section (/social): leads with no phone, only a social page */
+  social?: boolean;
 };
 
 // Where you were: the applied filters and the open lead. A phone browser often
 // reloads the tab after a trip to WhatsApp — this puts you back on it.
-const VIEW_KEY = "alex_leads_view";
+const viewKey = (social: boolean) => (social ? "alex_social_view" : "alex_leads_view");
 type SavedView = { f: Partial<Filters>; selId: number | null; idx: number };
 
 function buildParams(f: Filters): string {
@@ -93,10 +95,11 @@ function buildParams(f: Filters): string {
   if (f.minScore > 0) p.set("minScore", String(f.minScore));
   if (f.verified) p.set("verified", "1");
   if (f.igOnly) p.set("instagram", "1");
+  if (f.social) p.set("social", "1");
   return p.toString();
 }
 
-function LeadsInner({ saved }: { saved: SavedView | null }) {
+function LeadsInner({ saved, social }: { saved: SavedView | null; social: boolean }) {
   const sf = saved?.f ?? {};
   const searchParams = useSearchParams();
   const { flash, node: toastNode } = useToast();
@@ -135,7 +138,7 @@ function LeadsInner({ saved }: { saved: SavedView | null }) {
   const [msgSaving, setMsgSaving] = useState(false);
   const [translating, setTranslating] = useState(false);
 
-  const filterState: Filters = { search, country, city: cityF, cats, source, ws, minScore, verified, igOnly };
+  const filterState: Filters = { search, country, city: cityF, cats, source, ws, minScore, verified, igOnly, social };
   // The filters behind the rows on screen — not the half-edited filter panel.
   const applied = useRef(filterState);
 
@@ -335,9 +338,9 @@ function LeadsInner({ saved }: { saved: SavedView | null }) {
   useEffect(() => {
     const view: SavedView = { f: applied.current, selId, idx: rowIndex };
     try {
-      localStorage.setItem(VIEW_KEY, JSON.stringify(view));
+      localStorage.setItem(viewKey(social), JSON.stringify(view));
     } catch {}
-  }, [rows, selId, rowIndex]);
+  }, [rows, selId, rowIndex, social]);
 
   const waHref = (text: string) =>
     L && (L.phoneIntl || L.phone)
@@ -1533,19 +1536,20 @@ This removes the lead from the app for good.`)) return;
 export default function LeadsPage() {
   // localStorage exists only in the browser, so read it after mount and only
   // then render — the filters start from it instead of loading twice.
+  const social = usePathname() === "/social";
   const [saved, setSaved] = useState<SavedView | null | undefined>(undefined);
   useEffect(() => {
     let v: SavedView | null = null;
     try {
-      v = JSON.parse(localStorage.getItem(VIEW_KEY) ?? "null");
+      v = JSON.parse(localStorage.getItem(viewKey(social)) ?? "null");
     } catch {}
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setSaved(v);
-  }, []);
+  }, [social]);
   if (saved === undefined) return <div style={{ flex: 1 }} />;
   return (
     <Suspense fallback={<div style={{ flex: 1 }} />}>
-      <LeadsInner saved={saved} />
+      <LeadsInner saved={saved} social={social} />
     </Suspense>
   );
 }

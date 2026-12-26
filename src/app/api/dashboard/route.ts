@@ -3,7 +3,6 @@ import { eq, gte, sql } from "drizzle-orm";
 import { activities, contactedArchive, db, leads, searches } from "@/lib/db";
 import { getQuotaSnapshot } from "@/lib/quota";
 import { ensureSeeded } from "@/lib/seed";
-import { getSettings } from "@/lib/settings";
 import { jsonError } from "@/lib/api";
 
 export async function GET() {

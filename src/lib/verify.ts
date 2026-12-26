@@ -8,6 +8,7 @@ import { db, leads } from "@/lib/db";
 import { trashLead } from "@/lib/trash";
 import { normName } from "@/lib/dedupe";
 import { isLiveWebsite } from "@/lib/leadsource/types";
+import { skipLead } from "@/lib/skip";
 import { guard, spend } from "@/lib/quota";
 
 type SearchResult = { url: string; title: string };
@@ -148,7 +149,11 @@ export async function verifyLead(
   // deleteWhenFound:false only when the caller wants to inspect it first.
   if (!verifiedNoWebsite && deleteWhenFound) {
     const rows = await d.select().from(leads).where(eq(leads.id, leadId));
-    if (rows[0]) await trashLead(rows[0], "has_website", foundSite);
+    if (rows[0]) {
+      await trashLead(rows[0], "has_website", foundSite);
+      // or the next sweep / scrape of the same city would bring it straight back
+      await skipLead(rows[0], "has_website");
+    }
     await d.delete(leads).where(eq(leads.id, leadId));
     return { verifiedNoWebsite, foundSite, socials: [...socials], deleted: true };
   }

@@ -39,7 +39,9 @@ export async function POST(req: NextRequest) {
     const counts = { added: 0, updated: 0, skipped: 0, withEmail: 0 };
     // one at a time: insertLead's cross-source dedup reads before it writes
     for (const c of cands) {
-      const res = c ? await insertLead(cat ? { ...c, category: cat } : c, { city, country }) : "skipped";
+      // no phone and no Instagram/Facebook = nobody to contact — never add those
+      const reachable = c && (c.phone || c.socials.length);
+      const res = reachable ? await insertLead(cat ? { ...c, category: cat } : c, { city, country }) : "skipped";
       counts[res]++;
       if (res === "added" && c?.email) counts.withEmail++;
     }

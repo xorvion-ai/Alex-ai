@@ -1,0 +1,49 @@
+# Google Maps scans queued from Alex's Discover page, run here so they don't
+# need Sumit's PC. Every ~5 minutes a quick check asks Alex whether a scan is
+# queued; only then is the scraper kit fetched and run. Free: public repo.
+#
+# Needs the repo secret ALEX_PASSWORD (Alex's login). The kit
+# (mahanaicoach/google-maps-scraper-kit, AGPL-3.0) is cloned at run time,
+# pinned to a reviewed commit — never copied into this repo.
+name: google-maps-worker
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: gmaps-worker
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    # the Sumitkr28 mirror carries this file too — only one worker may run
+    if: github.repository == 'xorvion-ai/Alex-ai'
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    env:
+      ALEX_PASSWORD: ${{ secrets.ALEX_PASSWORD }}
+      ALEX_URL: https://alex-ai-xorvion.vercel.app
+      GMAPS_KIT_DIR: ${{ github.workspace }}/../google-maps-scraper-kit
+      GITHUB_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      KIT_COMMIT: afd698eb24e510a1a07accaf6fd42fb9a9d78b6c
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Anything queued?
+        id: peek
+        run: node scripts/gmaps.mjs --peek
+      - name: Fetch the scraper kit
+        if: steps.peek.outputs.queued == 'true'
+        run: |
+          git clone --quiet https://github.com/mahanaicoach/google-maps-scraper-kit "$GMAPS_KIT_DIR"
+          git -C "$GMAPS_KIT_DIR" checkout --quiet "$KIT_COMMIT"
+      - name: Run queued scans
+        if: steps.peek.outputs.queued == 'true'
+        run: node scripts/gmaps.mjs --worker

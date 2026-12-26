@@ -10,6 +10,7 @@ const NAVS = [
   { path: "/", label: "◳ Dashboard" },
   { path: "/discover", label: "◎ Discover" },
   { path: "/leads", label: "☰ Leads" },
+  { path: "/social", label: "◌ Social only" },
   { path: "/settings", label: "⚙ Settings" },
 ];
 
@@ -19,6 +20,7 @@ export default function Sidebar() {
   const [quotaOpen, setQuotaOpen] = useState(false);
   const [quota, setQuota] = useState<QuotaDto>([]);
   const [leadCount, setLeadCount] = useState<number | null>(null);
+  const [socialCount, setSocialCount] = useState<number | null>(null);
 
   useEffect(() => {
     api<{ quota: QuotaDto }>("/api/quota")
@@ -26,6 +28,9 @@ export default function Sidebar() {
       .catch(() => {});
     api<{ count: number }>("/api/leads?countOnly=1")
       .then((r) => setLeadCount(r.count))
+      .catch(() => {});
+    api<{ count: number }>("/api/leads?countOnly=1&social=1")
+      .then((r) => setSocialCount(r.count))
       .catch(() => {});
   }, [pathname]);
 
@@ -61,6 +66,9 @@ export default function Sidebar() {
                   dashboard shows the same number */}
               {n.path === "/leads" && leadCount != null && (
                 <span className="desktop-only">{`  ·  ${leadCount}`}</span>
+              )}
+              {n.path === "/social" && socialCount != null && (
+                <span className="desktop-only">{`  ·  ${socialCount}`}</span>
               )}
             </div>
           );

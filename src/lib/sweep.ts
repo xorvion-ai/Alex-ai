@@ -11,12 +11,19 @@ import { foursquareSearch, normalizeFoursquarePlace } from "@/lib/leadsource/fou
 import { normalizeTomtomPoi, tomtomPoiSearch } from "@/lib/leadsource/tomtom";
 import { NormalizedLead } from "@/lib/leadsource/types";
 import { QuotaExceededError } from "@/lib/quota";
-import { isSkipped, phoneKey, skipLead } from "@/lib/skip";
+import { isSkipped, phoneKey } from "@/lib/skip";
 
 /** How long one step works through candidates before handing back. */
 const STEP_BUDGET_MS = 60_000;
 /** How many times a failing query is retried before the sweep moves on. */
 const MAX_ATTEMPTS = 3;
+const FEED_KEEP = 60;
+// One server invocation steps a sweep for this long, then hands over to a fresh
+// one. maxDuration is 300 s and a single slow step (Overpass mirrors + the 60 s
+// candidate budget) can take ~200 s, so leave that much headroom.
+const DRIVE_BUDGET_MS = 100_000;
+const STEP_RETRY_MS = [5_000, 15_000, 30_000];
+const LEASE_MS = 5 * 60_000;
 
 export type FeedItem = {
   name: string;
@@ -53,13 +60,7 @@ export async function createSweep(input: {
 
   const cname = countryName(input.country);
 
-  // A sweep whose tab was closed mid-run stays "running" forever — 25 of them
-  // had piled up, some for 76 days. Nothing drives a sweep but its own page, so
-  // one that has not moved for half an hour is not running; say so.
-  await db()
-    .update(searches)
-    .set({ status: "stopped" })
-    .where(and(eq(searches.status, "running"), sql`${searches.updatedAt} < now() - interval '30 minutes'`));
+  await stopStaleSweeps();
 
   // OSM and TomTom both need a bounding box (from free Nominatim geocoding)
   let bbox: [number, number, number, number] | null = null;
@@ -304,8 +305,9 @@ export async function stepSweep(
         const cand = fsq ? normalizeFoursquarePlace(r, q.categoryId) : normalizeTomtomPoi(r, q.categoryId);
         if (!cand) continue;
         scanned++;
-        // about half of Foursquare's places list no phone and no social — nothing to contact
-        if (fsq && !cand.phone && !cand.socials.length) continue;
+        // no phone and no Instagram/Facebook = no way to reach them (about half
+        // of Foursquare's places, a fifth of TomTom's)
+        if (!cand.phone && !cand.socials.length) continue;
         const outcome = await insertLead(cand, ctx);
         if (outcome === "added") {
           added++;
@@ -339,6 +341,7 @@ export async function stepSweep(
   } catch (e) {
     if (e instanceof QuotaExceededError) {
       quotaBlocked = true;
+      error = `Quota Guardian stopped the sweep — ${e.message}`;
     } else {
       error = e instanceof Error ? e.message : String(e);
     }
@@ -378,7 +381,11 @@ export async function stepSweep(
       // each pass scans only results the last one didn't reach, so this adds up
       scanned: s.scanned + scanned,
       leadsAdded: s.leadsAdded + added,
-      status,
+      // Only a step that ENDS the sweep writes its status. Writing "running"
+      // back would undo a STOP pressed while this step was working.
+      ...(status !== "running" ? { status } : {}),
+      lastError: error ?? s.lastError,
+      feed: feed.length ? [...feed.slice().reverse(), ...(s.feed ?? [])].slice(0, FEED_KEEP) : s.feed,
       updatedAt: new Date(),
     })
     .where(eq(searches.id, s.id));
@@ -426,4 +433,73 @@ export async function recentSweeps(limit = 5) {
     .from(searches)
     .orderBy(sql`${searches.createdAt} desc`)
     .limit(limit);
+}
+
+/**
+ * Claim the right to drive this sweep. Only one server invocation steps a
+ * sweep at a time; a driver that died lets its lease run out, and the next
+ * status poll (or RESUME) starts a new one.
+ */
+export async function claimSweepLease(searchId: number): Promise<boolean> {
+  const rows = await db()
+    .update(searches)
+    .set({ leaseUntil: sql`now() + ${sql.raw(`interval '${LEASE_MS / 1000} seconds'`)}` })
+    .where(
+      and(
+        eq(searches.id, searchId),
+        eq(searches.status, "running"),
+        sql`(${searches.leaseUntil} is null or ${searches.leaseUntil} < now())`,
+      ),
+    )
+    .returning({ id: searches.id });
+  return rows.length > 0;
+}
+
+/**
+ * Step a sweep on the server until it finishes, stops, or this invocation's
+ * time budget runs out. Returns true when it is still running and needs a
+ * fresh invocation to carry on. Runs with nobody watching — the phone can be
+ * closed. An unexpected failure stops the sweep and records why.
+ */
+export async function driveSweep(searchId: number): Promise<boolean> {
+  const until = Date.now() + DRIVE_BUDGET_MS;
+  let fails = 0;
+  try {
+    for (;;) {
+      let progress: SweepProgress;
+      try {
+        progress = (await stepSweep(searchId)).progress;
+        fails = 0;
+      } catch (e) {
+        // a database blip or a timeout: wait and retry, as the page used to
+        if (fails >= STEP_RETRY_MS.length) throw e;
+        await new Promise((r) => setTimeout(r, STEP_RETRY_MS[fails++]));
+        continue;
+      }
+      if (progress.status !== "running") return false;
+      if (Date.now() > until) return true;
+      if (!progress.partial) await new Promise((r) => setTimeout(r, 300));
+    }
+  } catch (e) {
+    await db()
+      .update(searches)
+      .set({ status: "stopped", lastError: `stopped: ${e instanceof Error ? e.message : String(e)}`, updatedAt: new Date() })
+      .where(eq(searches.id, searchId));
+    return false;
+  } finally {
+    // hand the lease back so the next invocation can claim it at once
+    await db().update(searches).set({ leaseUntil: null }).where(eq(searches.id, searchId)).catch(() => {});
+  }
+}
+
+/**
+ * The server drives sweeps now, so one that has not moved for 15 minutes has
+ * lost its driver (a crashed invocation, a deploy mid-run). Say so instead of
+ * showing it "running" forever.
+ */
+export async function stopStaleSweeps(): Promise<void> {
+  await db()
+    .update(searches)
+    .set({ status: "stopped", lastError: "stopped: the server stopped working on it for 15 minutes — press RESUME" })
+    .where(and(eq(searches.status, "running"), sql`${searches.updatedAt} < now() - interval '15 minutes'`));
 }
