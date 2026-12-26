@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSettings, saveSettings } from "@/lib/settings";
-import { consoleSyncConfigured } from "@/lib/gcp";
 import { jsonError } from "@/lib/api";
 
 function maskKey(v: string | undefined): string | null {
@@ -15,13 +14,10 @@ export async function GET() {
     return NextResponse.json({
       settings: s,
       keys: {
-        googlePlaces: maskKey(process.env.GOOGLE_PLACES_API_KEY),
         gemini: maskKey(process.env.GOOGLE_GENERATIVE_AI_API_KEY),
         tomtom: maskKey(process.env.TOMTOM_API_KEY),
+        foursquare: maskKey(process.env.FOURSQUARE_API_KEY),
         tavily: maskKey(process.env.TAVILY_API_KEY),
-        gcpConsole: consoleSyncConfigured()
-          ? `${process.env.GCP_PROJECT_ID || "service account"} · connected`
-          : null,
       },
     });
   } catch (e) {
@@ -39,8 +35,6 @@ export async function POST(req: NextRequest) {
     if (Array.isArray(patch.defaultCategories))
       allowed.defaultCategories = patch.defaultCategories.filter((c: unknown) => typeof c === "string");
     if (typeof patch.fallbackLanguage === "string") allowed.fallbackLanguage = patch.fallbackLanguage;
-    if (typeof patch.trialEndsAt === "string" && /^(\d{4}-\d{2}-\d{2})?$/.test(patch.trialEndsAt))
-      allowed.trialEndsAt = patch.trialEndsAt;
     for (const key of ["messageTemplates", "messageTemplatesEn"] as const) {
       const raw = (patch as Record<string, unknown>)[key];
       if (raw && typeof raw === "object") {

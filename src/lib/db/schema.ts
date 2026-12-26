@@ -25,7 +25,7 @@ export type Outreach = {
 };
 
 export type SweepQuery = {
-  source: "google" | "osm" | "tomtom";
+  source: "google" | "osm" | "tomtom" | "foursquare";
   categoryId: string;
   label: string;
 };
@@ -34,7 +34,7 @@ export const leads = pgTable(
   "leads",
   {
     id: serial("id").primaryKey(),
-    source: text("source").$type<"google" | "osm" | "tomtom">().notNull(),
+    source: text("source").$type<"google" | "osm" | "tomtom" | "foursquare">().notNull(),
     sourceId: text("source_id").notNull(),
     name: text("name").notNull(),
     category: text("category"),
@@ -50,6 +50,8 @@ export const leads = pgTable(
     // a second number the source listed (international digits) — some shops
     // publish two lines and answer only one
     phoneAlt: text("phone_alt"),
+    // only the Google Maps scraper finds one (from the business's own site) — rare for no-website leads
+    email: text("email"),
     rating: doublePrecision("rating"),
     reviewCount: integer("review_count"),
     priceLevel: text("price_level"),

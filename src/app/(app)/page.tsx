@@ -44,8 +44,6 @@ type Dash = {
     status: string;
   }[];
   quota: QuotaDto;
-  /** Google Cloud free-trial end date, "YYYY-MM-DD" (null = none set) */
-  trialEndsAt: string | null;
 };
 
 export default function Dashboard() {
@@ -55,8 +53,7 @@ export default function Dashboard() {
 
   // CONTACTED LIST — leads you have contacted, searchable and paged (the
   // dashboard payload only carries the first page).
-  // Google's own Places count (Cloud Monitoring), when console sync is set up.
-  const [gconsole, setGconsole] = useState<{ configured: boolean; places: number | null } | null>(null);
+
 
   const [logRows, setLogRows] = useState<Dash["contacted"] | null>(null);
   const [logTotal, setLogTotal] = useState(0);
@@ -130,9 +127,6 @@ export default function Dashboard() {
 
   useEffect(() => {
     reload();
-    api<{ configured: boolean; places: number | null }>("/api/quota/console")
-      .then(setGconsole)
-      .catch(() => {});
   }, [reload]);
 
   // surface store toasts, and refresh the counters when a batch finishes
@@ -207,42 +201,6 @@ export default function Dashboard() {
         ? `▶ RESUME (${newCount} LEFT)`
         : `▶ ANALYZE ${newCount} NEW LEADS`;
 
-  // Google Cloud free trial: show the end date and days left, amber in the last
-  // week. Editable in Settings (clear it after upgrading).
-  // Whole calendar days between today and the end date — counting from local
-  // midnight so a partial day never rounds the number up.
-  const trialDaysLeft = (() => {
-    if (!dash?.trialEndsAt) return null;
-    const [y, m, d] = dash.trialEndsAt.split("-").map(Number);
-    if (!y || !m || !d) return null;
-    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-    return Math.round((new Date(y, m - 1, d).getTime() - today) / 86400000);
-  })();
-  const trialSub =
-    trialDaysLeft == null ? (
-      "guardian armed · caps active"
-    ) : (
-      <>
-        guardian armed · caps active
-        <br />
-        <span
-          className="mono"
-          style={{ fontSize: 10.5, color: trialDaysLeft <= 7 ? "var(--amber)" : "var(--sec)" }}
-        >
-          {(() => {
-            const when = new Date(dash!.trialEndsAt!).toLocaleDateString("en-GB", {
-              day: "2-digit",
-              month: "short",
-              year: "numeric",
-            });
-            if (trialDaysLeft < 0) return `gcp trial ended ${when}`;
-            if (trialDaysLeft === 0) return `gcp trial ends today (${when})`;
-            return `gcp trial ends ${when} · ${trialDaysLeft}d left`;
-          })()}
-        </span>
-      </>
-    );
-
   const quotaRow = (provider: string, name: string) => {
     const x = dash?.quota.find((q) => q.provider === provider);
     if (!x) return null;
@@ -300,7 +258,7 @@ export default function Dashboard() {
           </>,
         )}
         {statCard("ANALYZED", s?.analyzed ?? "—", `${newCount} new awaiting analysis`, true)}
-        {statCard("MONTHLY COST", "$0", trialSub, true)}
+        {statCard("MONTHLY COST", "$0", "guardian armed · caps active", true)}
       </div>
 
       <div className="cols" style={{ marginTop: 14 }}>
@@ -535,26 +493,11 @@ export default function Dashboard() {
             <div className="mono" style={{ fontSize: 10, fontWeight: 600, color: "var(--sec)", marginBottom: 12 }}>
               FREE QUOTA REMAINING
             </div>
-            {quotaRow("google_places", "google places")}
-            <div
-              className="mono"
-              style={{ display: "flex", fontSize: 9.5, fontWeight: 500, color: "var(--faint)", margin: "-6px 0 12px" }}
-            >
-              <span>google console</span>
-              <span style={{ flex: 1 }} />
-              <span style={{ color: gconsole?.places != null ? "var(--sec)" : "var(--faint)" }}>
-                {gconsole?.places != null
-                  ? `${gconsole.places.toLocaleString()} requests this month · live`
-                  : gconsole?.configured
-                    ? "unavailable"
-                    : "not connected — see .env.example"}
-              </span>
-            </div>
             {quotaRow("gemini", "gemini flash-lite")}
             {quotaRow("tomtom", "tomtom")}
+            {quotaRow("foursquare", "foursquare")}
             {quotaRow("tavily", "tavily verify")}
             {quotaRow("fx", "currency rates")}
-            {quotaRow("gcp_monitoring", "console sync")}
             <div className="mono" style={{ display: "flex", fontSize: 11, fontWeight: 500, color: "var(--body)" }}>
               <span>openstreetmap</span>
               <span style={{ flex: 1 }} />

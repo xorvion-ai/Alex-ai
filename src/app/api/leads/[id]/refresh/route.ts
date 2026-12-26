@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { eq } from "drizzle-orm";
 import { db, leads } from "@/lib/db";
-import { googlePlaceDetails, normalizeGooglePlace } from "@/lib/leadsource/google";
 import { normalizeOsmElement, overpassById } from "@/lib/leadsource/osm";
 import { normalizeTomtomPoi, tomtomPlaceById } from "@/lib/leadsource/tomtom";
 import { NormalizedLead } from "@/lib/leadsource/types";
@@ -29,10 +28,15 @@ export async function POST(
     }
 
     let fresh: NormalizedLead | null = null;
-    if (lead.source === "google") {
-      const place = await googlePlaceDetails(lead.sourceId);
-      fresh = normalizeGooglePlace(place, lead.category);
-    } else if (lead.source === "tomtom") {
+    if (lead.source === "google" || lead.source === "foursquare") {
+      // Google Maps leads come from the PC scraper; Foursquare's free tier is too
+      // small to spend on re-asking about one lead.
+      return NextResponse.json(
+        { error: lead.source === "google" ? "Google Maps leads can't be refreshed — re-run the scraper" : "Foursquare leads aren't refreshed — its free tier is too small" },
+        { status: 400 },
+      );
+    }
+    if (lead.source === "tomtom") {
       const poi = await tomtomPlaceById(lead.sourceId);
       fresh = poi ? normalizeTomtomPoi(poi, lead.category) : null;
     } else {

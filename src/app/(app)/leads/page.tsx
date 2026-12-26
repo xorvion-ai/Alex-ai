@@ -16,6 +16,7 @@ import {
   instagramHandle,
   LeadDto,
   mapsHref,
+  SRC_TAG,
   socialLinks,
   scoreColor,
   scoreLabel,
@@ -68,7 +69,7 @@ type Filters = {
   country: string;
   city: string;
   cats: string[];
-  source: "all" | "google" | "osm" | "tomtom";
+  source: "all" | "google" | "osm" | "tomtom" | "foursquare";
   ws: { none: boolean; social_only: boolean };
   minScore: number;
   verified: boolean;
@@ -343,6 +344,14 @@ function LeadsInner({ saved }: { saved: SavedView | null }) {
       ? `https://wa.me/${L.phoneIntl || L.phone!.replace(/\D/g, "")}?text=${encodeURIComponent(text)}`
       : null;
 
+  // Gmail's compose window, pre-filled — the user only presses Send.
+  const gmailHref = (text: string) =>
+    L?.email
+      ? `https://mail.google.com/mail/?view=cm&fs=1&to=${encodeURIComponent(L.email)}&su=${encodeURIComponent(
+          `A website for ${L.name}`,
+        )}&body=${encodeURIComponent(text)}`
+      : null;
+
   // SET: store the edit as this country's template, with this lead's own values
   // turned back into placeholders so the next lead gets its own details.
   const setCountryTemplate = async () => {
@@ -472,12 +481,13 @@ This removes the lead from the app for good.`)) return;
 
   const dataPairs: [string, string][] = L
     ? [
-        ["source", L.source === "google" ? "google_places" : "openstreetmap"],
+        ["source", { google: "google_maps", tomtom: "tomtom", osm: "openstreetmap", foursquare: "foursquare" }[L.source]],
         ["source_id", L.sourceId],
         ["category", categoryOf(L) ?? "—"],
         ["price_level", L.priceLevel ?? "—"],
         ["address", L.address ?? "—"],
         ["phone", L.phone ?? "—"],
+        ["email", L.email ?? "—"],
         ["rating", L.rating ? `${L.rating} ★` : "—"],
         ["reviews", L.reviewCount != null ? String(L.reviewCount) : "—"],
         ["website_status", L.websiteStatus],
@@ -619,6 +629,18 @@ This removes the lead from the app for good.`)) return;
                           >
                             ➤ SEND ON WHATSAPP
                           </a>
+                          {gmailHref(msgDraft) && (
+                            <a
+                              className="btn-outline mono"
+                              href={gmailHref(msgDraft)!}
+                              target="_blank"
+                              rel="noreferrer"
+                              title={`Opens Gmail with this message to ${L.email}`}
+                              style={{ padding: "9px 14px", fontSize: 11, textDecoration: "none" }}
+                            >
+                              ✉ MAIL
+                            </a>
+                          )}
                           <div
                             className="btn-outline mono"
                             onClick={setCountryTemplate}
@@ -759,9 +781,9 @@ This removes the lead from the app for good.`)) return;
                 <div>
                   <div className="lbl" style={{ fontSize: 9, marginBottom: 5 }}>SOURCE</div>
                   <div className="mono" style={{ display: "flex", gap: 4, fontSize: 10, fontWeight: 600 }}>
-                    {(["all", "google", "osm", "tomtom"] as const).map((k) => (
+                    {(["all", "google", "osm", "tomtom", "foursquare"] as const).map((k) => (
                       <span key={k} style={segBtn(source === k)} onClick={() => setSource(k)}>
-                        {k === "tomtom" ? "TT" : k.toUpperCase()}
+                        {k === "all" ? "ALL" : SRC_TAG[k]}
                       </span>
                     ))}
                   </div>
@@ -912,14 +934,14 @@ This removes the lead from the app for good.`)) return;
                       style={{
                         fontSize: 8,
                         fontWeight: 600,
-                        color: r.source === "google" ? "var(--google)" : r.source === "osm" ? "var(--osm)" : "var(--tomtom)",
-                        border: `1px solid ${r.source === "google" ? "var(--google-bd)" : r.source === "osm" ? "var(--osm-bd)" : "var(--tomtom-bd)"}`,
+                        color: `var(--${r.source})`,
+                        border: `1px solid var(--${r.source}-bd)`,
                         borderRadius: 3,
                         padding: "1px 4px",
                         verticalAlign: 2,
                       }}
                     >
-                      {r.source === "google" ? "G" : r.source === "osm" ? "OSM" : "TT"}
+                      {SRC_TAG[r.source]}
                     </span>
                     {whatsappStatus(r).level === "yes" && (
                       <span
@@ -1036,7 +1058,7 @@ This removes the lead from the app for good.`)) return;
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div className="mono" style={{ fontSize: 10, fontWeight: 500, color: "var(--muted)", marginBottom: 6 }}>
                     LEAD_{String(L.id).padStart(4, "0")} · {L.status.toUpperCase()} · source:{" "}
-                    {L.source === "google" ? "GOOGLE" : L.source === "osm" ? "OSM" : "TOMTOM"} · refreshed {timeAgo(L.lastRefreshedAt)} ⟳
+                    {L.source === "osm" ? "OSM" : L.source.toUpperCase()} · refreshed {timeAgo(L.lastRefreshedAt)} ⟳
                     {L.verifiedNoWebsite ? " · VERIFIED_NO_WEBSITE ✓" : ""}
                     {L.isDemo && <span style={{ color: "var(--amber)" }}> · DEMO_LEAD — archive me when done exploring</span>}
                   </div>
@@ -1476,7 +1498,7 @@ This removes the lead from the app for good.`)) return;
                     <div style={{ flex: 1 }} />
                     {L.source === "google" && (
                       <span className="mono" style={{ fontSize: 9.5, fontWeight: 500, color: "var(--amber)" }}>
-                        google cache rule: refresh if &gt; 30d
+                        google maps · via pc scraper
                       </span>
                     )}
                   </div>

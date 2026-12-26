@@ -1,30 +1,16 @@
 // Discovery engine — one "step" processes one query unit (client-driven chunks).
 
 import { and, between, eq, sql } from "drizzle-orm";
-import {
-  countryName,
-  GOOGLE_MAX_PAGES,
-  LANGUAGE_HINTS,
-  toInternational,
-} from "@/lib/config";
+import { countryName, LANGUAGE_HINTS, toInternational } from "@/lib/config";
 import { getCategory } from "@/lib/categories";
 import { db, leads, searches, SweepQuery } from "@/lib/db";
 import { similarName } from "@/lib/dedupe";
-import {
-  googleLookupBusiness,
-  googleTextSearchPage,
-  isClosed,
-  normalizeGooglePlace,
-} from "@/lib/leadsource/google";
 import { geocodeCity, normalizeOsmElement, overpassSearch } from "@/lib/leadsource/osm";
+import { SRC_TAG } from "@/lib/client";
+import { foursquareSearch, normalizeFoursquarePlace } from "@/lib/leadsource/foursquare";
 import { normalizeTomtomPoi, tomtomPoiSearch } from "@/lib/leadsource/tomtom";
-import {
-  digitsPhone,
-  isLiveWebsite,
-  metresApart,
-  NormalizedLead,
-} from "@/lib/leadsource/types";
-import { canSpend, QuotaExceededError } from "@/lib/quota";
+import { NormalizedLead } from "@/lib/leadsource/types";
+import { QuotaExceededError } from "@/lib/quota";
 import { isSkipped, phoneKey, skipLead } from "@/lib/skip";
 
 /** How long one step works through candidates before handing back. */
@@ -34,7 +20,7 @@ const MAX_ATTEMPTS = 3;
 
 export type FeedItem = {
   name: string;
-  src: "G" | "OSM" | "TT";
+  src: "G" | "OSM" | "TT" | "FSQ";
   meta: string;
   tag: "NO_SITE" | "SOCIAL";
 };
@@ -58,7 +44,7 @@ export async function createSweep(input: {
   city: string;
   keyword?: string;
   categories: string[];
-  sources: ("google" | "osm" | "tomtom")[];
+  sources: ("osm" | "tomtom" | "foursquare")[];
 }): Promise<{ id: number; total: number; estRequests: number; warning?: string }> {
   const city = input.city.trim();
   if (!city) throw new Error("City / area is required");
@@ -66,7 +52,6 @@ export async function createSweep(input: {
   if (!input.sources.length) throw new Error("Pick at least one lead source");
 
   const cname = countryName(input.country);
-  let warning: string | undefined;
 
   // A sweep whose tab was closed mid-run stays "running" forever — 25 of them
   // had piled up, some for 76 days. Nothing drives a sweep but its own page, so
@@ -78,24 +63,21 @@ export async function createSweep(input: {
 
   // OSM and TomTom both need a bounding box (from free Nominatim geocoding)
   let bbox: [number, number, number, number] | null = null;
-  let sources = input.sources;
-  if (sources.includes("osm") || sources.includes("tomtom")) {
-    bbox = await geocodeCity(city, cname || null);
-    if (!bbox) {
-      sources = sources.filter((s) => s !== "osm" && s !== "tomtom");
-      warning = "couldn't locate this city on the map — sweeping Google only";
-      if (!sources.length) throw new Error("couldn't locate this city on the map");
-    }
-  }
+  // Google Maps is no longer swept here (it comes in through the PC scraper
+  // import), so an old client asking for it just gets the free sources.
+  const sources = input.sources.filter((s) => s === "osm" || s === "tomtom" || s === "foursquare");
+  if (!sources.length) throw new Error("Pick at least one lead source");
+  bbox = await geocodeCity(city, cname || null);
+  if (!bbox) throw new Error("couldn't locate this city on the map");
 
   const queries: SweepQuery[] = [];
   for (const source of sources) {
     for (const categoryId of input.categories) {
       const cat = getCategory(categoryId);
       queries.push({
-        source: source as "google" | "osm" | "tomtom",
+        source,
         categoryId,
-        label: `${cat.label} · ${city}${source === "osm" ? " (OSM)" : source === "tomtom" ? " (TomTom)" : ""}`,
+        label: `${cat.label} · ${city}${source === "osm" ? " (OSM)" : source === "tomtom" ? " (TomTom)" : " (Foursquare)"}`,
       });
     }
   }
@@ -115,86 +97,11 @@ export async function createSweep(input: {
     })
     .returning({ id: searches.id });
 
-  const googleQueries = queries.filter((q) => q.source === "google").length;
-  const tomtomQueries = queries.filter((q) => q.source === "tomtom").length;
+  const tomtomQueries = queries.filter((q) => q.source === "tomtom" || q.source === "foursquare").length;
   return {
     id: rows[0].id,
     total: queries.length,
-    estRequests: googleQueries * GOOGLE_MAX_PAGES + tomtomQueries,
-    warning,
-  };
-}
-
-/**
- * Cross-check an OSM / TomTom candidate against Google Maps before it is
- * allowed into the list, and fold in what Google knows.
- *
- * Returns `{ reject }` when the business should NOT become a lead — it has a
- * real website, or Maps says it is temporarily or permanently closed.
- *
- * Costs one Places request per candidate, so it only runs while the free tier
- * is comfortable; past that the candidate goes in unchecked exactly as before
- * (the analysis pass still web-verifies it later).
- */
-async function crossCheckOnGoogle(
-  cand: NormalizedLead,
-  ctx: { city: string; country: string | null },
-): Promise<NormalizedLead | { reject: "closed" | "has_website" }> {
-  const phone = cand.phoneIntl || cand.phone;
-  // Runs right up to the Guardian's stop. Quitting earlier (it used to stop at
-  // 80%) only meant the last stretch of a month's sweeps came in unverified.
-  if (!(await canSpend("google_places", 2))) {
-    return cand;
-  }
-
-  let p: Awaited<ReturnType<typeof googleLookupBusiness>> = null;
-  try {
-    p = await googleLookupBusiness({
-      phone,
-      name: cand.name,
-      near: cand.address ?? [ctx.city, ctx.country].filter(Boolean).join(", "),
-    });
-  } catch {
-    return cand; // a failed lookup must not stop the sweep
-  }
-  if (!p) return cand;
-
-  // Prove it is the same business before trusting Google over the source: the
-  // same phone, or the same spot (a name search can easily land on a namesake
-  // in another suburb, and dropping a good lead over that is the worst error).
-  const samePhone =
-    !!phone &&
-    digitsPhone(p.nationalPhoneNumber ?? p.internationalPhoneNumber)?.slice(-9) ===
-      digitsPhone(phone)?.slice(-9);
-  const apart = metresApart(cand, {
-    lat: p.location?.latitude ?? null,
-    lng: p.location?.longitude ?? null,
-  });
-  if (!samePhone && !(apart != null && apart <= 250)) return cand;
-
-  if (isClosed(p)) return { reject: "closed" };
-  const g = normalizeGooglePlace(p, null);
-  // An instagram.com / facebook.com "website" is social_only, so the lead
-  // stays. A real domain only disqualifies it if the link actually loads.
-  if (g.websiteStatus === "has_site" && (await isLiveWebsite(p.websiteUri))) {
-    return { reject: "has_website" };
-  }
-
-  // Keep the original source and id — this is enrichment, not a Google lead.
-  return {
-    ...cand,
-    rating: g.rating ?? cand.rating,
-    reviewCount: g.reviewCount ?? cand.reviewCount,
-    priceLevel: g.priceLevel ?? cand.priceLevel,
-    hours: g.hours ?? cand.hours,
-    address: cand.address ?? g.address,
-    area: cand.area ?? g.area,
-    lat: g.lat ?? cand.lat,
-    lng: g.lng ?? cand.lng,
-    // the real Maps link for this exact place, instead of a name search
-    mapsUri: g.mapsUri ?? cand.mapsUri,
-    websiteStatus: g.websiteStatus === "social_only" ? "social_only" : cand.websiteStatus,
-    socials: [...new Set([...cand.socials, ...g.socials])],
+    estRequests: tomtomQueries,
   };
 }
 
@@ -219,11 +126,13 @@ function fields(c: NormalizedLead, country: string | null) {
     mapsUri: c.mapsUri,
     websiteStatus: c.websiteStatus as "none" | "social_only",
     socials: c.socials,
+    // a source without emails must not wipe one the scraper found
+    ...(c.email ? { email: c.email } : {}),
   };
 }
 
 /** Upsert one candidate. Returns whether it was newly added. */
-async function insertLead(
+export async function insertLead(
   cand: NormalizedLead,
   ctx: { city: string; country: string | null },
 ): Promise<"added" | "updated" | "skipped"> {
@@ -277,24 +186,9 @@ async function insertLead(
     }
   }
 
-  // Last gate before it becomes a lead: ask Google about anything that did not
-  // come from Google. Runs here, after every free rejection above, so a request
-  // is only ever spent on a candidate that would otherwise be added.
-  if (cand.source !== "google") {
-    const checked = await crossCheckOnGoogle(cand, ctx);
-    if ("reject" in checked) {
-      // Remember the verdict. Without this, a rejected shop was checked again —
-      // a Places lookup and a website test — on every re-run of the query and
-      // every later sweep of the same city; with it, it is one indexed lookup.
-      await skipLead({ ...cand, country: ctx.country }, checked.reject);
-      return "skipped";
-    }
-    cand = checked;
-  }
-
-  // The existence check above happened before the Google cross-check, which
-  // takes seconds — long enough for a second run of the same query (a retry, or
-  // another tab stepping the same sweep) to insert this row in between. Losing
+  // The existence check above happened a few queries ago — long enough for a
+  // second run of the same query (a retry, or another tab stepping the same
+  // sweep) to insert this row in between. Losing
   // that race is normal and must not abort the whole query, so the conflict is
   // absorbed and reported as "already had it".
   const inserted = await d
@@ -302,7 +196,6 @@ async function insertLead(
     .values({
       source: cand.source,
       sourceId: cand.sourceId,
-      // rebuilt from `cand`, which the cross-check above may have enriched
       ...fields(cand, ctx.country),
       city: ctx.city,
       country: ctx.country,
@@ -357,9 +250,7 @@ export async function stepSweep(
   //
   // Now such a query works for at most STEP_BUDGET_MS, records exactly which
   // result it reached (itemOffset), and the next step carries on from there —
-  // every step moves forward, so it cannot loop. Google queries are exempt:
-  // they are small (≤60 results), skip the cross-check, and re-running one
-  // would pay for the search again.
+  // every step moves forward, so it cannot loop.
   const startAt = s.itemOffset;
   let nextOffset = 0;
   let partial = false;
@@ -378,51 +269,43 @@ export async function stepSweep(
   const pushFeed = (lead: NormalizedLead) => {
     feed.push({
       name: lead.name,
-      src: lead.source === "google" ? "G" : lead.source === "osm" ? "OSM" : "TT",
+      src: SRC_TAG[lead.source],
       meta: `${lead.category ?? lead.types[0] ?? "business"} · ${lead.area ?? s.city}`,
       tag: lead.websiteStatus === "social_only" ? "SOCIAL" : "NO_SITE",
     });
   };
 
   try {
-    if (q.source === "google") {
-      const catLabel = q.categoryId === "any" ? (s.keyword || "local businesses") : cat.label;
-      const keyword = q.categoryId === "any" ? "" : s.keyword ? ` ${s.keyword}` : "";
-      const where = s.country ? `${s.city}, ${s.country}` : s.city;
-      const query = `${catLabel}${keyword} in ${where}`;
-      let pageToken: string | undefined;
-      for (let page = 0; page < GOOGLE_MAX_PAGES; page++) {
-        const res = await googleTextSearchPage(query, pageToken);
-        requests++;
-        for (const place of res.places) {
-          scanned++;
-          // permanently OR temporarily closed — neither is worth pitching
-          if (isClosed(place)) continue;
-          const cand = normalizeGooglePlace(place, q.categoryId);
-          const outcome = await insertLead(cand, ctx);
-          if (outcome === "added") {
-            added++;
-            pushFeed(cand);
-          }
-        }
-        pageToken = res.nextPageToken;
-        if (!pageToken) break;
-      }
-    } else if (q.source === "tomtom") {
+    if (q.source === "tomtom" || q.source === "foursquare") {
       if (!s.bbox) throw new Error("Missing map bounding box");
       const queryText =
         q.categoryId === "any"
           ? s.keyword || "shop"
           : `${cat.label}${s.keyword ? ` ${s.keyword}` : ""}`;
-      const results = await tomtomPoiSearch(queryText, s.bbox);
+      const fsq = q.source === "foursquare";
+      let results: unknown[];
+      if (fsq) {
+        // Foursquare matches every word strictly: "makeup artist" finds 0 where
+        // "makeup" finds 50. Use the short id, and on nothing retry its first word.
+        const fsqText = q.categoryId === "any" ? queryText : `${q.categoryId}${s.keyword ? ` ${s.keyword}` : ""}`;
+        results = await foursquareSearch(fsqText, s.bbox);
+        if (!results.length && fsqText.includes(" ")) {
+          requests++;
+          results = await foursquareSearch(fsqText.split(" ")[0], s.bbox);
+        }
+      } else {
+        results = await tomtomPoiSearch(queryText, s.bbox);
+      }
       requests++;
       startClock();
       for (let i = startAt; i < results.length; i++) {
         if (outOfTime(i)) break;
         const r = results[i];
-        const cand = normalizeTomtomPoi(r, q.categoryId);
+        const cand = fsq ? normalizeFoursquarePlace(r, q.categoryId) : normalizeTomtomPoi(r, q.categoryId);
         if (!cand) continue;
         scanned++;
+        // about half of Foursquare's places list no phone and no social — nothing to contact
+        if (fsq && !cand.phone && !cand.socials.length) continue;
         const outcome = await insertLead(cand, ctx);
         if (outcome === "added") {
           added++;

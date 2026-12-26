@@ -25,15 +25,13 @@ export default function SettingsPage() {
   const [defaultCountry, setDefaultCountry] = useState(DEFAULT_COUNTRY);
   const [defaultCategories, setDefaultCategories] = useState<string[]>([]);
   const [fallbackLanguage, setFallbackLanguage] = useState("Hindi");
-  const [trialEndsAt, setTrialEndsAt] = useState("");
   const [chatgptUrl, setChatgptUrl] = useState("");
   const [keys, setKeys] = useState<{
-    googlePlaces: string | null;
     gemini: string | null;
     tomtom: string | null;
+    foursquare: string | null;
     tavily: string | null;
-    gcpConsole: string | null;
-  }>({ googlePlaces: null, gemini: null, tomtom: null, tavily: null, gcpConsole: null });
+  }>({ gemini: null, tomtom: null, foursquare: null, tavily: null });
   const [langOpen, setLangOpen] = useState(false);
   const [moreCats, setMoreCats] = useState(false);
   const langRef = useRef<HTMLDivElement>(null);
@@ -45,15 +43,13 @@ export default function SettingsPage() {
         defaultCountry: string;
         defaultCategories: string[];
         fallbackLanguage: string;
-        trialEndsAt: string;
         chatgptUrl: string;
       };
       keys: {
-        googlePlaces: string | null;
         gemini: string | null;
         tomtom: string | null;
+        foursquare: string | null;
         tavily: string | null;
-        gcpConsole: string | null;
       };
     }>("/api/settings")
       .then((r) => {
@@ -61,7 +57,6 @@ export default function SettingsPage() {
         setDefaultCountry(r.settings.defaultCountry);
         setDefaultCategories(r.settings.defaultCategories);
         setFallbackLanguage(r.settings.fallbackLanguage);
-        setTrialEndsAt(r.settings.trialEndsAt ?? "");
         setChatgptUrl(r.settings.chatgptUrl ?? "");
         setKeys(r.keys);
       })
@@ -85,7 +80,6 @@ export default function SettingsPage() {
           defaultCountry,
           defaultCategories,
           fallbackLanguage,
-          trialEndsAt,
           chatgptUrl,
         }),
       });
@@ -134,11 +128,10 @@ export default function SettingsPage() {
       <div className="grid2" style={{ marginTop: 20, maxWidth: 980 }}>
         <div className="card" style={{ padding: 16 }}>
           <div className="mono" style={{ fontSize: 10, fontWeight: 600, color: "var(--sec)", marginBottom: 12 }}>API KEYS</div>
-          {keyInput("GOOGLE PLACES (NEW)", keys.googlePlaces)}
           {keyInput("GOOGLE AI STUDIO (GEMINI)", keys.gemini)}
           {keyInput("TOMTOM SEARCH", keys.tomtom)}
+          {keyInput("FOURSQUARE PLACES", keys.foursquare)}
           {keyInput("TAVILY (WEB VERIFY)", keys.tavily)}
-          {keyInput("GOOGLE CLOUD CONSOLE SYNC (PLACES USAGE)", keys.gcpConsole)}
           <div className="mono" style={{ fontSize: 10, color: "var(--faint)", marginTop: 10, lineHeight: 1.5 }}>
             keys live in env vars — never in the database
           </div>
@@ -162,31 +155,13 @@ export default function SettingsPage() {
             onChange={(e) => setHardStop(Number(e.target.value))}
           />
           <div style={{ display: "flex", flexDirection: "column", gap: 8, marginTop: 16 }}>
-            {/* Read from QUOTA_LIMITS, never typed in — these used to be hard-coded
-                and went stale the moment a limit changed (Places read 1,000 long
-                after it became 7,000). */}
-            {capRow("google places cap", capText("google_places"))}
+            {/* Read from QUOTA_LIMITS, never typed in, so they never go stale. */}
             {capRow("gemini cap", capText("gemini"))}
             {capRow("tomtom cap", capText("tomtom"))}
+            {capRow("foursquare cap", capText("foursquare"))}
             {capRow("tavily cap", capText("tavily"))}
             {capRow("currency rates cap", capText("fx"))}
             {capRow("osm", "polite rate-limit only", true)}
-          </div>
-          <div className="mono" style={{ fontSize: 10, fontWeight: 500, color: "var(--amber)", marginTop: 12, lineHeight: 1.5 }}>
-            ⛨ also set console-side caps + $1 budget alert (see setup docs)
-          </div>
-          <div className="lbl" style={{ fontSize: 9, margin: "14px 0 4px" }}>
-            GOOGLE CLOUD FREE-TRIAL END DATE (shown on the dashboard · clear it after upgrading)
-          </div>
-          <input
-            type="date"
-            className="input in-panel mono"
-            value={trialEndsAt}
-            onChange={(e) => setTrialEndsAt(e.target.value)}
-            style={{ padding: "7px 9px", fontSize: 12 }}
-          />
-          <div className="mono" style={{ fontSize: 10, color: "var(--faint)", marginTop: 6, lineHeight: 1.5 }}>
-            trial resources stop on this date unless billing is upgraded
           </div>
         </div>
 

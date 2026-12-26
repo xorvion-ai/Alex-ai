@@ -1,7 +1,7 @@
 // One normalized shape every lead source produces — pluggable per ALEX-AI-PLAN.md.
 
 export type NormalizedLead = {
-  source: "google" | "osm" | "tomtom";
+  source: "google" | "osm" | "tomtom" | "foursquare";
   sourceId: string;
   name: string;
   category: string | null;
@@ -14,6 +14,8 @@ export type NormalizedLead = {
   phoneIntl: string | null;
   /** a second number the source listed, if any (international digits) */
   phoneAlt: string | null;
+  /** scraper-only; other sources leave it unset */
+  email?: string | null;
   rating: number | null;
   reviewCount: number | null;
   priceLevel: string | null;

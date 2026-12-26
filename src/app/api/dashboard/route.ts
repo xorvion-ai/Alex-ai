@@ -97,7 +97,6 @@ export async function GET() {
         status: s.status,
       })),
       quota: await getQuotaSnapshot(),
-      trialEndsAt: (await getSettings()).trialEndsAt || null,
     });
   } catch (e) {
     return jsonError(e);

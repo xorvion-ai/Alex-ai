@@ -11,7 +11,7 @@ import { DEFAULT_COUNTRY } from "@/lib/config";
 
 export type FeedItem = {
   name: string;
-  src: "G" | "OSM" | "TT";
+  src: "G" | "OSM" | "TT" | "FSQ";
   meta: string;
   tag: "NO_SITE" | "SOCIAL";
 };
@@ -53,8 +53,8 @@ let state: SweepState = {
   city: "",
   keyword: "",
   catSel: { restaurant: true, salon: true },
-  srcSel: { google: true, osm: true, tomtom: true },
-  keyAvail: { google: true, tomtom: true },
+  srcSel: { osm: true, tomtom: true, foursquare: true },
+  keyAvail: { tomtom: true, foursquare: true },
   moreCats: false,
   running: false,
   doneState: "idle",
@@ -121,16 +121,16 @@ export const sweep = {
     try {
       const r = await api<{
         settings: { defaultCountry: string; defaultCategories: string[] };
-        keys: { googlePlaces: string | null; tomtom: string | null };
+        keys: { tomtom: string | null; foursquare: string | null };
       }>("/api/settings");
       const sel: Record<string, boolean> = {};
       for (const c of r.settings.defaultCategories) sel[c] = true;
-      const avail = { google: !!r.keys.googlePlaces, tomtom: !!r.keys.tomtom };
+      const avail = { tomtom: !!r.keys.tomtom, foursquare: !!r.keys.foursquare };
       set({
         country: r.settings.defaultCountry,
         catSel: Object.keys(sel).length ? sel : state.catSel,
         keyAvail: avail,
-        srcSel: { google: avail.google, osm: true, tomtom: avail.tomtom },
+        srcSel: { osm: true, tomtom: avail.tomtom, foursquare: avail.foursquare },
       });
     } catch {
       // keep defaults if settings can't be read

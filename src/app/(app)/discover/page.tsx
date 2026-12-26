@@ -9,10 +9,11 @@ import { useEffect, useRef, useSyncExternalStore } from "react";
 import CountryDropdown from "@/components/CountryDropdown";
 import { useToast } from "@/components/useToast";
 import { CATEGORIES } from "@/lib/categories";
-import { GOOGLE_MAX_PAGES } from "@/lib/config";
 import { getSnapshot, subscribe, sweep } from "@/lib/sweep-store";
 
 const CAT_IDS = CATEGORIES.map((c) => c.id).slice(0, 9);
+// feed badge → the --<source> colour var
+const FEED_VAR: Record<string, string> = { G: "google", OSM: "osm", TT: "tomtom", FSQ: "foursquare" };
 
 export default function DiscoverPage() {
   const { flash, node: toastNode } = useToast();
@@ -33,8 +34,7 @@ export default function DiscoverPage() {
   const cats = Object.keys(s.catSel).filter((k) => s.catSel[k]);
   const sources = Object.keys(s.srcSel).filter((k) => s.srcSel[k]);
   const estQueries = cats.length * sources.length;
-  const estRequests =
-    (s.srcSel.google ? cats.length * GOOGLE_MAX_PAGES : 0) + (s.srcSel.tomtom ? cats.length : 0);
+  const estRequests = ((s.srcSel.tomtom ? 1 : 0) + (s.srcSel.foursquare ? 1 : 0)) * cats.length;
 
   const pct = s.prog && s.prog.total ? Math.round((s.prog.cursor / s.prog.total) * 100) : 0;
   const state = s.running
@@ -114,7 +114,7 @@ export default function DiscoverPage() {
         <div style={{ marginTop: 14 }}>
           <div className="lbl" style={{ fontSize: 9, marginBottom: 6 }}>LEAD SOURCES</div>
           <div className="mono" style={{ display: "flex", gap: 5, fontSize: 10.5, fontWeight: 600 }}>
-            {(["google", "osm", "tomtom"] as const).map((k) => {
+            {(["osm", "tomtom", "foursquare"] as const).map((k) => {
               const noKey = k !== "osm" && !s.keyAvail[k];
               return (
                 <span
@@ -128,21 +128,13 @@ export default function DiscoverPage() {
                   }}
                   onClick={() => sweep.toggleSource(k)}
                 >
-                  {k === "google"
-                    ? noKey
-                      ? "GOOGLE · NO KEY"
-                      : "GOOGLE"
-                    : k === "osm"
-                      ? "OSM"
-                      : noKey
-                        ? "TOMTOM · NO KEY"
-                        : "TOMTOM"}
+                  {k === "osm" ? "OSM" : `${k === "tomtom" ? "TOMTOM" : "FSQ"}${noKey ? " · NO KEY" : ""}`}
                 </span>
               );
             })}
           </div>
           <div className="mono" style={{ fontSize: 10, color: "var(--faint)", marginTop: 6 }}>
-            google = richest data, quota-limited · osm &amp; tomtom = card-free, huge limits
+            all card-free · foursquare free tier is small (~500/mo) · google maps leads come from the pc scraper
           </div>
         </div>
 
@@ -268,8 +260,8 @@ export default function DiscoverPage() {
                     style={{
                       fontSize: 8,
                       fontWeight: 600,
-                      color: f.src === "G" ? "var(--google)" : f.src === "OSM" ? "var(--osm)" : "var(--tomtom)",
-                      border: `1px solid ${f.src === "G" ? "var(--google-bd)" : f.src === "OSM" ? "var(--osm-bd)" : "var(--tomtom-bd)"}`,
+                      color: `var(--${FEED_VAR[f.src] ?? "tomtom"})`,
+                      border: `1px solid var(--${FEED_VAR[f.src] ?? "tomtom"}-bd)`,
                       borderRadius: 3,
                       padding: "1px 4px",
                       verticalAlign: 2,

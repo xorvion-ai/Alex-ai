@@ -30,7 +30,7 @@ export default function Sidebar() {
   }, [pathname]);
 
   const q = (provider: string) => quota.find((x) => x.provider === provider);
-  const places = q("google_places");
+  const places = q("tomtom");
   const pct = (x?: { used: number; limit: number }) =>
     x ? Math.min(100, Math.round((x.used / x.limit) * 100)) : 0;
 
@@ -91,12 +91,12 @@ export default function Sidebar() {
           <i style={{ width: `${pct(places)}%` }} />
         </div>
         <div className="mono" style={{ fontSize: 10, fontWeight: 500, color: "var(--muted)", marginTop: 4 }}>
-          PLACES {places ? `${places.used}/${places.limit}·${places.period}` : "—"}
+          TOMTOM {places ? `${places.used}/${places.limit}·${places.period}` : "—"}
         </div>
         {quotaOpen && (
           <>
             {quota
-              .filter((x) => x.provider !== "google_places")
+              .filter((x) => x.provider !== "tomtom")
               .map((x) => (
                 <div key={x.provider}>
                   <div className="bar" style={{ marginTop: 8 }}>

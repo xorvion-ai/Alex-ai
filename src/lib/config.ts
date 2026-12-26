@@ -9,12 +9,12 @@ export const APP_VERSION: string = pkg.version;
 // Override with GEMINI_MODEL env var if the ID ever changes.
 export const GEMINI_MODEL = process.env.GEMINI_MODEL || "gemini-3.1-flash-lite";
 
-export type Provider = "google_places" | "gemini" | "tomtom" | "tavily" | "fx" | "gcp_monitoring";
+export type Provider = "gemini" | "tomtom" | "foursquare" | "tavily" | "fx";
 
-// Free-tier caps. Conservative: all Google Places SKUs share one monthly pool
-// so the guardian can never be tricked by SKU mix. TomTom free tier is 2,500
-// non-tile requests/day (no card); Tavily free plan is 1,000 searches/month
-// (no card) — both capped below their limits.
+// Free-tier caps (all card-free). TomTom free tier is 2,500 non-tile
+// requests/day; Tavily free plan is 1,000 searches/month — both capped below
+// their limits. Google Places was removed on 2026-12-27: Google now wants a
+// ₹1,000 prepayment, so Google Maps data comes from the PC scraper instead.
 export const QUOTA_LIMITS: Record<
   Provider,
   {
@@ -25,33 +25,14 @@ export const QUOTA_LIMITS: Record<
     stopAt?: number;
   }
 > = {
-  // Google Maps Platform free tier is PER-SKU per month, and the FIELDS a
-  // request asks for decide its SKU. Alex.ai asks for phone, website, rating and
-  // opening hours, which is the TEXT SEARCH — ENTERPRISE SKU. On an India
-  // billing account that SKU gets **7,000 free requests a month** (Essentials
-  // 70k, Pro 35k, Enterprise 7k; IDs-only unlimited).
-  //
-  // Confirmed against the live account on 2026-10-05: 2,087 requests in 30 days
-  // → ₹0.00 charged, ₹0.00 savings, "No credits used", and no transaction in any
-  // billing period. An earlier guess of 1,000/month was simply wrong.
-  //
-  // All Places SKUs are pooled into this one counter. It stops at an absolute
-  // 6,800 rather than the global 90% (which would be 6,300): Sumit asked for the
-  // most of the free tier, and 200 requests is still a safe margin because the
-  // Guardian checks before EVERY request, so a sweep can overshoot by one call
-  // at most. The bill stays ₹0 even with UPI autopay attached.
-  // The ₹1 budget alert on the account is the tripwire: Google emails the
-  // instant anything becomes billable. Nothing has, in three months.
-  google_places: { limit: 7000, stopAt: 6800, period: "month", label: "PLACES" },
   gemini: { limit: 1000, period: "day", label: "GEMINI" },
   tomtom: { limit: 2500, period: "day", label: "TOMTOM" },
+  // free tier reported as 500 Pro calls/month since June 2026 (was 10,000) — no card on file
+  foursquare: { limit: 500, period: "month", label: "FOURSQUARE" },
   tavily: { limit: 1000, period: "month", label: "TAVILY" },
   // Coinbase market feed + open.er-api fallback: both free and keyless, refreshed
   // every 15 min at most, so a few thousand a month. The cap is only a leash.
   fx: { limit: 20000, period: "month", label: "FX" },
-  // Cloud Monitoring READS (real Places usage from the console). Google's first
-  // 1M read API calls/month are free; 5-min cache keeps this in the hundreds.
-  gcp_monitoring: { limit: 5000, period: "month", label: "GCP MON" },
 };
 
 /**
@@ -63,9 +44,6 @@ export const CHATGPT_DEMO_LINE =
   "create an attractive demo website image for this as both pc and phone look";
 
 export const DEFAULT_HARD_STOP = 0.9; // stop at 90% of free tier
-
-// Max result pages per Google text-search query (20 places each).
-export const GOOGLE_MAX_PAGES = 3;
 
 // Max OSM elements pulled per Overpass query.
 export const OSM_MAX_ELEMENTS = 400;

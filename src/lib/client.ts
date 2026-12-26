@@ -28,6 +28,9 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
 
 /** Category to show for a lead — "any" came from an any-category sweep and
  * says nothing, so fall back to what the source called the business. */
+/** Short badge per lead source; colours are the matching --<source> CSS vars. */
+export const SRC_TAG = { google: "G", osm: "OSM", tomtom: "TT", foursquare: "FSQ" } as const;
+
 export function categoryOf(l: { category: string | null; types: string[] | null }): string | null {
   const c = l.category && l.category !== "any" ? l.category : null;
   return c ?? l.types?.find((t) => t && t !== "any")?.replace(/_/g, " ") ?? null;
@@ -168,7 +171,7 @@ export function timeAgo(iso: string | null | undefined): string {
 
 export type LeadDto = {
   id: number;
-  source: "google" | "osm" | "tomtom";
+  source: "google" | "osm" | "tomtom" | "foursquare";
   sourceId: string;
   name: string;
   category: string | null;
@@ -183,6 +186,7 @@ export type LeadDto = {
   phoneIntl: string | null;
   /** a second number the listing carried, if any */
   phoneAlt: string | null;
+  email: string | null;
   rating: number | null;
   reviewCount: number | null;
   priceLevel: string | null;
