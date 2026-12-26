@@ -132,6 +132,8 @@ export const gmapsJobs = pgTable("gmaps_jobs", {
   listings: integer("listings").notNull().default(0),
   added: integer("added").notNull().default(0),
   withEmail: integer("with_email").notNull().default(0),
+  /** failed tries so far — a failure is retried on a fresh GitHub machine up to GMAPS_MAX_TRIES */
+  attempts: integer("attempts").notNull().default(0),
   error: text("error"),
   runUrl: text("run_url"),
   createdAt: timestamp("created_at").notNull().defaultNow(),

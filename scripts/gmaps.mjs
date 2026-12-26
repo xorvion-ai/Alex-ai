@@ -111,6 +111,8 @@ async function scrapeOne(cookie, keyword, city, country) {
       "--max-time", "900",
     ]);
     const rows = JSON.parse(readFileSync(out, "utf8"));
+    // Maps always shows something for "<type> in <city>" — nothing at all means a captcha / block
+    if (!rows.length) throw new Error("Google Maps returned 0 places — probably blocked (captcha)");
     const total = { listings: rows.length, added: 0, updated: 0, skipped: 0, withEmail: 0 };
     for (let i = 0; i < rows.length; i += BATCH) {
       const { json } = await post("/api/leads/import", { city, country, category: keyword, rows: rows.slice(i, i + BATCH) }, cookie);
@@ -134,10 +136,11 @@ async function runWorker(cookie) {
     const job = json.job;
     if (!job) return console.log("▶ no queued google maps scans");
     console.log(`▶ job #${job.id}: ${job.categories.join(", ")} · ${job.city}, ${job.country}`);
-    const t = { done: 0, listings: 0, added: 0, withEmail: 0 };
+    // a retried scan picks up at the first type that did not finish
+    const t = { done: job.done, listings: job.listings, added: job.added, withEmail: job.withEmail };
     const report = (extra = {}) => post(`/api/gmaps/${job.id}/progress`, { ...t, ...extra }, cookie);
     try {
-      for (const cat of job.categories) {
+      for (const cat of job.categories.slice(job.done)) {
         const r = await scrapeOne(cookie, cat, job.city, job.country);
         t.done++;
         t.listings += r.listings;
@@ -153,7 +156,11 @@ async function runWorker(cookie) {
     } catch (e) {
       const reason = e instanceof Error ? e.message : String(e);
       console.error(`✗ job #${job.id}: ${reason}`);
-      await report({ status: "error", error: reason }).catch(() => {});
+      const { json: p } = await report({ status: "error", error: reason }).catch(() => ({ json: {} }));
+      // Out of tries: fail the run so GitHub emails the repo owner.
+      if (p.job?.status === "error") process.exitCode = 1;
+      // Either way this machine (and its IP) is done; a retry waits for a fresh one.
+      return console.log(p.job?.status === "queued" ? `▶ job #${job.id} re-queued for a fresh machine` : "▶ stopping");
     }
   }
 }

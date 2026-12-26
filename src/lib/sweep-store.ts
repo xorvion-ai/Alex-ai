@@ -40,6 +40,7 @@ export type GmapsJob = {
   withEmail: number;
   error: string | null;
   createdAt: string;
+  updatedAt: string;
 };
 
 type ServerSweep = Progress & {
@@ -177,7 +178,7 @@ export const sweep = {
     try {
       const r = await api<{ job: GmapsJob | null }>("/api/gmaps");
       const j = r.job;
-      if (j && (j.status === "queued" || j.status === "running" || Date.now() - new Date(j.createdAt).getTime() < 3 * 3600_000)) {
+      if (j && (j.status === "queued" || j.status === "running" || Date.now() - new Date(j.updatedAt).getTime() < 12 * 3600_000)) {
         set({ gmapsJob: j });
         if (j.status === "queued" || j.status === "running") void watchGmaps(j.id);
       }

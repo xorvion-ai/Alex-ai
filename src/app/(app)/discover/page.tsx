@@ -60,13 +60,15 @@ export default function DiscoverPage() {
   const gText = !g
     ? ""
     : g.status === "queued"
-      ? "queued — GitHub starts it within ~5–15 min"
+      ? g.error
+        ? `↻ ${g.error} · ${g.added} new so far`
+        : "queued — GitHub starts it within ~5–15 min"
       : g.status === "running"
         ? `running — ${g.done}/${g.categories.length} types · ${g.added} new so far`
         : g.status === "complete"
           ? `✓ done — ${g.listings} listings → ${g.added} new leads (${g.withEmail} with email)`
           : `■ ${g.status}${g.error ? ` — ${g.error}` : ""} · ${g.added} new`;
-  const gColor = !g ? "" : g.status === "complete" || g.status === "running" ? "var(--green)" : g.status === "queued" ? "var(--sec)" : "var(--amber)";
+  const gColor = !g ? "" : g.status === "complete" || g.status === "running" ? "var(--green)" : g.status === "queued" && !g.error ? "var(--sec)" : "var(--amber)";
 
   const visibleCats = s.moreCats ? CATEGORIES.map((c) => c.id) : CAT_IDS;
 

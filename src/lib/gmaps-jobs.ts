@@ -21,7 +21,7 @@ export async function expireGmapsJobs(): Promise<void> {
     .where(
       and(
         eq(gmapsJobs.status, "queued"),
-        sql`${gmapsJobs.createdAt} < now() - interval '60 minutes'`,
+        sql`${gmapsJobs.updatedAt} < now() - interval '60 minutes'`,
         sql`not exists (select 1 from gmaps_jobs r where r.status = 'running')`,
       ),
     );
@@ -40,7 +40,8 @@ export async function getGmapsJob(id?: number): Promise<GmapsJobRow | null> {
     .select()
     .from(gmapsJobs)
     .where(id ? eq(gmapsJobs.id, id) : undefined)
-    .orderBy(desc(gmapsJobs.id))
+    // the last one that changed — a scan that just failed or is retrying shows up in Discover
+    .orderBy(desc(gmapsJobs.updatedAt), desc(gmapsJobs.id))
     .limit(1);
   return rows[0] ?? null;
 }
