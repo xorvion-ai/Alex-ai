@@ -3,6 +3,44 @@
 // every ~5 minutes, claims the oldest queued job and reports progress here.
 import { and, desc, eq, inArray, sql } from "drizzle-orm";
 import { db, gmapsJobs } from "@/lib/db";
+import { guard, spend } from "@/lib/quota";
+
+const GMAPS_WORKFLOW = "gmaps.yml";
+/** GitHub runs a public repo's "every 5 min" schedule only every few hours, so a queued scan waits up to this long. */
+const QUEUED_EXPIRY = "7 hours";
+
+/**
+ * Start the GitHub worker now instead of waiting for its schedule.
+ * Returns why it could not (shown in Discover), or null when started.
+ */
+export async function dispatchGmapsWorker(): Promise<string | null> {
+  const token = process.env.GITHUB_DISPATCH_TOKEN;
+  if (!token) return "waiting for GitHub's schedule (can take a few hours) — set GITHUB_DISPATCH_TOKEN to start at once";
+  const repo = process.env.GITHUB_REPO || "xorvion-ai/Alex-ai";
+  try {
+    await guard("github");
+    const r = await fetch(`https://api.github.com/repos/${repo}/actions/workflows/${GMAPS_WORKFLOW}/dispatches`, {
+      method: "POST",
+      headers: { authorization: `Bearer ${token}`, accept: "application/vnd.github+json", "x-github-api-version": "2022-11-28" },
+      body: JSON.stringify({ ref: "main" }),
+    });
+    await spend("github");
+    if (!r.ok) {
+      console.error(`gmaps dispatch → ${r.status} ${(await r.text()).slice(0, 200)}`);
+      return `GitHub refused to start the worker (${r.status}) — waiting for its schedule; check GITHUB_DISPATCH_TOKEN`;
+    }
+    return null;
+  } catch (e) {
+    console.error("gmaps dispatch failed", e);
+    return "could not reach GitHub — waiting for its schedule (can take a few hours)";
+  }
+}
+
+/** Queue-side note on a job when the worker could not be started directly. */
+export async function noteDispatch(id: number, note: string | null): Promise<void> {
+  if (!note) return;
+  await db().update(gmapsJobs).set({ error: note }).where(and(eq(gmapsJobs.id, id), eq(gmapsJobs.status, "queued")));
+}
 
 export type GmapsJobRow = typeof gmapsJobs.$inferSelect;
 
@@ -13,15 +51,15 @@ export async function expireGmapsJobs(): Promise<void> {
     .update(gmapsJobs)
     .set({ status: "error", error: "the GitHub worker stopped responding (20 min without progress)", updatedAt: new Date() })
     .where(and(eq(gmapsJobs.status, "running"), sql`${gmapsJobs.updatedAt} < now() - interval '20 minutes'`));
-  // Queued scans wait behind a running one (each can take an hour), so only
-  // call a scan abandoned when nothing is running and it has waited an hour.
+  // Queued scans wait behind a running one, or for GitHub's slow schedule, so
+  // only call a scan abandoned when nothing is running and it has waited long.
   await d
     .update(gmapsJobs)
-    .set({ status: "error", error: "no GitHub worker picked it up within an hour — check the repo's Actions tab", updatedAt: new Date() })
+    .set({ status: "error", error: `no GitHub worker picked it up within ${QUEUED_EXPIRY} — check the repo's Actions tab`, updatedAt: new Date() })
     .where(
       and(
         eq(gmapsJobs.status, "queued"),
-        sql`${gmapsJobs.updatedAt} < now() - interval '60 minutes'`,
+        sql`${gmapsJobs.updatedAt} < now() - ${QUEUED_EXPIRY}::interval`,
         sql`not exists (select 1 from gmaps_jobs r where r.status = 'running')`,
       ),
     );

@@ -9,7 +9,7 @@ export const APP_VERSION: string = pkg.version;
 // Override with GEMINI_MODEL env var if the ID ever changes.
 export const GEMINI_MODEL = process.env.GEMINI_MODEL || "gemini-3.1-flash-lite";
 
-export type Provider = "gemini" | "tomtom" | "foursquare" | "tavily" | "fx";
+export type Provider = "gemini" | "tomtom" | "foursquare" | "tavily" | "fx" | "github";
 
 // Free-tier caps (all card-free). TomTom free tier is 2,500 non-tile
 // requests/day; Tavily free plan is 1,000 searches/month — both capped below
@@ -33,6 +33,8 @@ export const QUOTA_LIMITS: Record<
   // Coinbase market feed + open.er-api fallback: both free and keyless, refreshed
   // every 15 min at most, so a few thousand a month. The cap is only a leash.
   fx: { limit: 20000, period: "month", label: "FX" },
+  // starting the Google Maps worker (one call per queued scan / retry); free, the cap is a leash
+  github: { limit: 500, period: "day", label: "GITHUB" },
 };
 
 /**

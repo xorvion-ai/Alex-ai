@@ -3,7 +3,7 @@ import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { jsonError } from "@/lib/api";
 import { db, gmapsJobs } from "@/lib/db";
-import { getGmapsJob } from "@/lib/gmaps-jobs";
+import { dispatchGmapsWorker, getGmapsJob } from "@/lib/gmaps-jobs";
 
 /** A blocked or failed scan gets this many tries, each on a fresh GitHub machine (new IP). */
 const GMAPS_MAX_TRIES = 3;
@@ -50,6 +50,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
       .update(gmapsJobs)
       .set({ ...counts, ...next, updatedAt: new Date() })
       .where(and(eq(gmapsJobs.id, id), eq(gmapsJobs.status, "running")));
+    // a retry needs a fresh machine — start one now rather than at GitHub's next schedule
+    if (next.status === "queued") await dispatchGmapsWorker();
     return NextResponse.json({ job: await getGmapsJob(id) });
   } catch (e) {
     return jsonError(e);

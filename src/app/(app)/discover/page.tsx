@@ -62,7 +62,7 @@ export default function DiscoverPage() {
     : g.status === "queued"
       ? g.error
         ? `↻ ${g.error} · ${g.added} new so far`
-        : "queued — GitHub starts it within ~5–15 min"
+        : "queued — GitHub starts it in ~1 min"
       : g.status === "running"
         ? `running — ${g.done}/${g.categories.length} types · ${g.added} new so far`
         : g.status === "complete"
@@ -148,7 +148,7 @@ export default function DiscoverPage() {
             })}
           </div>
           <div className="mono" style={{ fontSize: 10, color: "var(--faint)", marginTop: 6 }}>
-            all card-free · sweeps keep running if you close the app · gmaps runs on github, starts within ~5–15 min
+            all card-free · sweeps keep running if you close the app · gmaps runs on github, starts in ~1 min
           </div>
         </div>
 

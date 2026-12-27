@@ -4,7 +4,7 @@ import { jsonError } from "@/lib/api";
 import { CATEGORIES } from "@/lib/categories";
 import { countryName } from "@/lib/config";
 import { db, gmapsJobs } from "@/lib/db";
-import { getGmapsJob, hasQueuedGmapsJob } from "@/lib/gmaps-jobs";
+import { dispatchGmapsWorker, getGmapsJob, hasQueuedGmapsJob, noteDispatch } from "@/lib/gmaps-jobs";
 
 // GET ?id= one scan (or the newest) · ?queued=1 is anything waiting · POST queue a new one.
 export async function GET(req: NextRequest) {
@@ -33,7 +33,8 @@ export async function POST(req: NextRequest) {
     const categories = parsed.data.categories.filter((c) => ids.has(c));
     if (!categories.length) return NextResponse.json({ error: "google maps needs a business type, not “any”" }, { status: 400 });
     const rows = await db().insert(gmapsJobs).values({ city: parsed.data.city, country, categories }).returning();
-    return NextResponse.json({ job: rows[0] });
+    await noteDispatch(rows[0].id, await dispatchGmapsWorker());
+    return NextResponse.json({ job: await getGmapsJob(rows[0].id) });
   } catch (e) {
     return jsonError(e);
   }
